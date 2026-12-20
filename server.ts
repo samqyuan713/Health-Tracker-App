@@ -180,7 +180,7 @@ async function withRetry<T>(fn: () => Promise<T>, retries = 3, delayMs = 600): P
 
 async function startServer() {
   const app = express();
-  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  const PORT = 3000;
 
   // Body parser with support for base64 camera image uploads up to 25MB
   app.use(express.json({ limit: "25mb" }));
@@ -592,10 +592,34 @@ Acoustic Theme: ${style || "Piano and Strings"}
   // Vite integration middleware
   if (process.env.NODE_ENV !== "production") {
     console.log("Mounting Vite dev server middleware...");
+    const hmrDisabled = process.env.DISABLE_HMR === "true";
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(hmrDisabled ? { hmr: false, ws: false } : {}),
+      },
       appType: "spa",
     });
+    if (hmrDisabled) {
+      app.get("/@vite/client", async (req, res, next) => {
+        try {
+          const result = await vite.transformRequest(req.originalUrl);
+          if (!result) {
+            next();
+            return;
+          }
+          const patchedCode = result.code.replace(
+            "transport.connect(createHMRHandler(handleMessage));",
+            "/* HMR disabled: WebSocket transport suppressed */"
+          );
+          res.setHeader("Content-Type", "application/javascript");
+          res.setHeader("Cache-Control", "no-cache");
+          res.send(patchedCode);
+        } catch {
+          next();
+        }
+      });
+    }
     app.use(vite.middlewares);
   } else {
     console.log("Serving production build static files...");
